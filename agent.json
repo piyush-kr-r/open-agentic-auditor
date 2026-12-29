@@ -1,0 +1,43 @@
+{
+  "spec_version": "0.1.0",
+  "name": "Browser Agentic Security & Header Auditor",
+  "description": "Client-side multi-agent network that parses raw HTTP response headers, audits security posture (CSP, HSTS, X-Frame-Options, cookies), and generates actionable remediation guidance.",
+  "runtime": "./runtime.js",
+  "capabilities": ["parse_headers", "audit_security", "suggest_remediation"],
+  "interoperability": {
+    "accepts_json_input": true,
+    "CORS_safe": true,
+    "requires_backend": false
+  },
+  "llm_config": {
+    "optional_byok": true,
+    "supported_providers": ["openai", "gemini", "ollama-local"],
+    "default_mode": "deterministic-offline"
+  },
+  "agents": [
+    {
+      "id": "parser",
+      "role": "Header Parser",
+      "description": "Normalizes raw HTTP response header text into structured key-value pairs.",
+      "input": "raw_headers_text",
+      "output": "structured_headers_json",
+      "next": "auditor"
+    },
+    {
+      "id": "auditor",
+      "role": "Security Risk Auditor",
+      "description": "Checks for missing or weak CSP, HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and cookie flags.",
+      "input": "structured_headers_json",
+      "output": "audit_findings",
+      "next": "remediator"
+    },
+    {
+      "id": "remediator",
+      "role": "Remediation Advisor",
+      "description": "Produces prioritized fixes and hardened header snippets; uses BYOK LLM if configured, otherwise deterministic rules.",
+      "input": "audit_findings",
+      "output": "remediation_report",
+      "next": null
+    }
+  ]
+}

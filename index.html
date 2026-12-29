@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open Agentic Security & Header Auditor</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div>
+        <h1>Open Agentic Header Auditor</h1>
+        <p class="subtitle">Browser-native 3-agent network (Parser &rarr; Risk Auditor &rarr; Remediation Advisor) powered by <code>agent.json</code></p>
+      </div>
+      <a class="spec-link" href="./agent.json" target="_blank" rel="noopener">View agent.json</a>
+    </header>
+
+    <section class="card">
+      <div class="card-head">
+        <label for="headers-input"><strong>Paste Raw HTTP Response Headers</strong></label>
+        <button id="load-sample-btn" type="button" class="btn-secondary">Load Vulnerable Sample</button>
+      </div>
+      <textarea id="headers-input" rows="8" placeholder="HTTP/1.1 200 OK&#10;Content-Type: text/html; charset=UTF-8&#10;Server: nginx&#10;Set-Cookie: sessionid=abc123; Path=/"></textarea>
+
+      <details class="byok-panel">
+        <summary>Optional BYOK LLM Configuration (defaults to deterministic offline mode)</summary>
+        <div class="byok-grid">
+          <label>
+            Provider
+            <select id="llm-provider">
+              <option value="offline">Deterministic Offline (No Key)</option>
+              <option value="openai">OpenAI (BYOK)</option>
+            </select>
+          </label>
+          <label>
+            API Key
+            <input id="llm-key" type="password" placeholder="sk-... (kept only in browser memory)" />
+          </label>
+          <label>
+            Model
+            <input id="llm-model" type="text" value="gpt-4o-mini" />
+          </label>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button id="run-btn" type="button" class="btn-primary">Run Agent Network</button>
+        <span id="status-text" class="status-text">Ready</span>
+      </div>
+    </section>
+
+    <section id="results" class="results hidden">
+      <div class="score-bar card">
+        <div>
+          <span class="label">Security Score</span>
+          <div id="score-value" class="score-value">--/100</div>
+        </div>
+        <div>
+          <span class="label">Remediation Mode</span>
+          <div id="mode-value" class="mode-badge">--</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Audit Findings</h2>
+        <div id="findings-list" class="findings-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Remediation Report</h2>
+        <pre id="remediation-summary" class="code-box"></pre>
+      </div>
+
+      <div class="card">
+        <h2>Agent Execution Trace</h2>
+        <pre id="trace-box" class="code-box"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { AgenticRuntime } from "./runtime.js";
+
+    const runtime = new AgenticRuntime("./agent.json");
+    const headersInput = document.getElementById("headers-input");
+    const loadSampleBtn = document.getElementById("load-sample-btn");
+    const runBtn = document.getElementById("run-btn");
+    const statusText = document.getElementById("status-text");
+    const resultsSection = document.getElementById("results");
+    const scoreValue = document.getElementById("score-value");
+    const modeValue = document.getElementById("mode-value");
+    const findingsList = document.getElementById("findings-list");
+    const remediationSummary = document.getElementById("remediation-summary");
+    const traceBox = document.getElementById("trace-box");
+
+    const SAMPLE_HEADERS = [
+      "Content-Type: text/html; charset=UTF-8",
+      "Server: nginx/1.24.0",
+      "Content-Security-Policy: default-src * 'unsafe-inline'",
+      "Strict-Transport-Security: max-age=86400",
+      "Set-Cookie: session=xyz789; Path=/"
+    ].join("\n");
+
+    loadSampleBtn.addEventListener("click", () => {
+      headersInput.value = SAMPLE_HEADERS;
+      statusText.textContent = "Sample loaded. Click Run Agent Network.";
+    });
+
+    runBtn.addEventListener("click", async () => {
+      const raw = headersInput.value.trim();
+      if (!raw) {
+        statusText.textContent = "Paste HTTP headers or load the sample first.";
+        return;
+      }
+
+      const provider = document.getElementById("llm-provider").value;
+      const apiKey = document.getElementById("llm-key").value.trim();
+      const model = document.getElementById("llm-model").value.trim();
+
+      runBtn.disabled = true;
+      statusText.textContent = "Running agents...";
+
+      try {
+        const out = await runtime.run(raw, { provider, apiKey, model });
+        scoreValue.textContent = `${out.audited.score}/100`;
+        modeValue.textContent = out.remediation.mode;
+
+        findingsList.innerHTML = "";
+        for (const f of out.audited.findings) {
+          const item = document.createElement("div");
+          item.className = `finding finding-${f.status.toLowerCase()}`;
+          item.innerHTML = `
+            <div class="finding-head">
+              <strong>${f.header}</strong>
+              <span class="tag">${f.severity} &middot; ${f.status}</span>
+            </div>
+            <p>${f.message}</p>
+            ${f.fix ? `<code>${f.fix}</code>` : ""}
+          `;
+          findingsList.appendChild(item);
+        }
+
+        remediationSummary.textContent = out.remediation.summary;
+        traceBox.textContent = JSON.stringify(out.trace, null, 2);
+        resultsSection.classList.remove("hidden");
+        statusText.textContent = "Done.";
+      } catch (err) {
+        statusText.textContent = `Error: ${err.message}`;
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
